@@ -48,6 +48,7 @@ powershell -ExecutionPolicy Bypass -File lab\test-fallback.ps1
 powershell -ExecutionPolicy Bypass -File lab\test-back-on.ps1
 powershell -ExecutionPolicy Bypass -File lab\test-search.ps1
 powershell -ExecutionPolicy Bypass -File lab\test-search-install.ps1
+powershell -ExecutionPolicy Bypass -File lab\test-off.ps1
 ```
 
 ## The command
@@ -61,6 +62,8 @@ rewindows undo <piece>      put Windows' own version back as it was
 ```
 
 The pieces so far are `time` (Windows Time) and `search` (Windows Search). Use them in the test machine for now.
+
+`status` also lists services of Windows that only serve one feature, such as printing. `off` and `undo` take their names too: `rewindows off Spooler`.
 
 ## The clock
 

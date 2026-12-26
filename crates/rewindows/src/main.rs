@@ -2,6 +2,7 @@
 
 mod ours;
 mod rescue;
+mod unused;
 
 use std::{env, fs, path::PathBuf, process::ExitCode};
 
@@ -13,13 +14,16 @@ use rw_core::{
     swap::{self, Services},
     windows::Windows,
 };
+use unused::UNUSED;
 
 const HELP: &str = "usage:
   rewindows status            show every piece and what was changed
   rewindows install <piece>   replace Windows' own version with ours
   rewindows try <piece>       run ours next to Windows' own, to compare them
   rewindows off <piece>       switch Windows' own version off
-  rewindows undo <piece>      put Windows' own version back as it was";
+  rewindows undo <piece>      put Windows' own version back as it was
+
+off and undo also take the name of a service that status lists as only for one thing.";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
@@ -59,6 +63,16 @@ fn status() -> Result<()> {
         );
         println!("{} ({}): {line}", piece.name, piece.service);
     }
+    println!("\nOnly for one thing, so they can go if you don't use it:");
+    for unused in &UNUSED {
+        let piece = unused.piece;
+        // Not every PC has all of them.
+        if windows.exists(piece.service)? {
+            let (now, saved) = (windows.read(piece.service)?, swap::saved(&journal, piece)?);
+            let line = describe(now, saved, None, false);
+            println!("{}, for {}: {line}", piece.service, unused.only_for);
+        }
+    }
     Ok(())
 }
 
@@ -94,10 +108,20 @@ fn beside(name: &str) -> Result<()> {
 }
 
 fn off(name: &str) -> Result<()> {
-    let piece = find(name)?.piece;
+    let unused = unused::find(name);
+    let piece = match unused {
+        Some(unused) => unused.piece,
+        None => known(name)?.piece,
+    };
     let windows = Windows::connect()?;
     windows.check_rights(piece.service)?;
     swap::off(&windows, &journal()?, piece)?;
+    if let Some(unused) = unused {
+        println!(
+            "Without {}, this is gone: {}",
+            piece.service, unused.only_for
+        );
+    }
     println!(
         "{} is off. To put it back: rewindows undo {name}",
         piece.service
@@ -105,20 +129,32 @@ fn off(name: &str) -> Result<()> {
     Ok(())
 }
 
+/// One of ours, for commands that take the services in `UNUSED` too.
+fn known(name: &str) -> Result<&'static Own> {
+    find(name).map_err(|e| format!("{e}, and the services that rewindows status lists").into())
+}
+
 fn undo(name: &str) -> Result<()> {
-    let own = find(name)?;
     let windows = Windows::connect()?;
-    windows.check_rights(own.piece.service)?;
-    let undone = install::undo(&windows, &journal()?, own.piece, &here(own, &windows)?)?;
-    if !ours::others(&windows, own)? {
-        log::unregister()?;
-    }
+    let (piece, undone) = if let Some(unused) = unused::find(name) {
+        windows.check_rights(unused.piece.service)?;
+        let undone = swap::undo(&windows, &journal()?, unused.piece)?;
+        (unused.piece, undone)
+    } else {
+        let own = known(name)?;
+        windows.check_rights(own.piece.service)?;
+        let undone = install::undo(&windows, &journal()?, own.piece, &here(own, &windows)?)?;
+        if !ours::others(&windows, own)? {
+            log::unregister()?;
+        }
+        (own.piece, undone)
+    };
     // Only goes if they are empty.
     let _ = fs::remove_dir(folder()?.join("journal"));
     let _ = fs::remove_dir(folder()?);
     if undone {
-        let now = windows.read(own.piece.service)?;
-        println!("{} is back: {now}", own.piece.service);
+        let now = windows.read(piece.service)?;
+        println!("{} is back: {now}", piece.service);
     } else {
         println!("nothing to undo");
     }

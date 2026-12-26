@@ -75,6 +75,8 @@ The phases below follow way 1. Way 2 can run beside it as a side project, becaus
 
 **Done when:** every one is either off or has a written reason to stay.
 
+`rewindows status` lists 14 of them with what each is for, so the question is easy to ask. `lab/test-off.ps1` switches off the 11 that the test machine has, and checks that Windows is fine without them after a restart and that undo puts every setting back. It doesn't have `sshd`, `debugregsvc` and `IpOverUsbSvc`, so those are not tested there. Two are not possible with one simple switch: `cbdhsvc` (clipboard history) has a copy for every user who logs in, and `SshdBroker` belongs to `sshd`. Docker Desktop's service needs `LanmanServer`. If you use SSH that came with developer mode, keep `debugregsvc` too: it is probably what starts `sshd`.
+
 ### Phase 4: Name lookups
 
 - A local DNS resolver built on [Hickory](https://github.com/hickory-dns/hickory-dns), with a cache, encrypted lookups and ad blocking. Windows' own service stays underneath and points at ours.

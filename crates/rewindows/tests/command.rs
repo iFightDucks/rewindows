@@ -45,6 +45,26 @@ fn an_unknown_piece_is_refused_with_the_ones_there_are() {
     }
 }
 
+#[test]
+fn only_known_services_can_be_switched_off() {
+    // Without this one, Windows doesn't start.
+    let output = rewindows(&["off", "RpcSs"]);
+    assert_eq!(output.status.code(), Some(1));
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(error.contains("rewindows status"), "{error}");
+}
+
+/// They can only be switched off, because there is nothing of ours to put in their place.
+#[test]
+fn a_service_nobody_needs_has_no_replacement() {
+    for action in ["install", "try"] {
+        let output = rewindows(&[action, "Spooler"]);
+        assert_eq!(output.status.code(), Some(1));
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(error.contains("no piece called Spooler"), "{error}");
+    }
+}
+
 /// Two services would correct the same clock.
 #[test]
 fn the_clock_cannot_run_next_to_windows_own() {
@@ -59,7 +79,9 @@ fn status_lists_every_piece() {
     let output = rewindows(&["status"]);
     assert_eq!(output.status.code(), Some(0));
     let text = String::from_utf8(output.stdout).unwrap();
-    for word in ["time", "W32Time", "search", "WSearch"] {
+    for word in [
+        "time", "W32Time", "search", "WSearch", "Spooler", "printing",
+    ] {
         assert!(text.contains(word), "{text}");
     }
 }
