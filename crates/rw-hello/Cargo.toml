@@ -1,0 +1,11 @@
+[package]
+name = "rw-hello"
+description = "A tiny test service: proves a Rust service can install, run, survive a restart and uninstall"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+windows-service = "0.8"

@@ -2,7 +2,7 @@
 
 Rewriting the replaceable parts of Windows 11 in Rust, one piece at a time.
 
-**Status: planning.** There is no code to run yet.
+**Status: phase 0.** The test machine and a small test service exist. Nothing here replaces a part of Windows yet.
 
 Each piece replaces one part of Windows, can be installed on its own, and can be undone with one command. Windows' own version is switched off, never deleted, and comes back by itself if ours keeps crashing.
 
@@ -19,6 +19,29 @@ Each piece replaces one part of Windows, can be installed on its own, and can be
 - [services.csv](docs/services.csv): 288 Microsoft services, each sorted with a reason.
 
 The kernel, drivers, sign-in and security parts of Windows are out of scope. The plan explains why.
+
+## Build and test
+
+You need Rust, the Visual Studio C++ build tools, Hyper-V and a Windows 11 image.
+
+```powershell
+cargo test
+cargo build --release
+powershell -ExecutionPolicy Bypass -File lab\new-test-machine.ps1 -Iso <Windows 11 image>
+```
+
+The last one makes a Windows 11 machine in Hyper-V and accepts the image's licence terms. Once it reaches its desktop, activate Windows inside it if it's an evaluation image (`slmgr /ato`), then shut it down and save its clean state:
+
+```powershell
+Stop-VM rewindows-test
+Checkpoint-VM rewindows-test -SnapshotName clean
+```
+
+After that, this tests the service inside it, never on your own Windows:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File lab\test-hello.ps1
+```
 
 ## Licence
 

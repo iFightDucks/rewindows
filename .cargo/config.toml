@@ -1,0 +1,3 @@
+# Build the C runtime in: a clean Windows doesn't have the DLL our programs would otherwise need.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
