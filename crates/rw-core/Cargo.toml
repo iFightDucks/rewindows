@@ -9,5 +9,13 @@ publish = false
 
 [dependencies]
 windows-service = "0.8"
-# The same version windows-service uses, for the two calls it lacks.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Services"] }
+# The same version windows-service uses, for the calls it lacks.
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Storage_FileSystem",
+  "Win32_System_EventLog",
+  "Win32_System_Registry",
+  "Win32_System_Services",
+] }

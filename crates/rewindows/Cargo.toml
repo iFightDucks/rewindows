@@ -9,3 +9,6 @@ publish = false
 
 [dependencies]
 rw-core = { path = "../rw-core" }
+rw-search = { path = "../rw-search" }
+rw-time = { path = "../rw-time" }
+windows-service = "0.8"

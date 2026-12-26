@@ -23,6 +23,9 @@ pub trait Services {
     fn start(&self, service: &str) -> Result<()>;
     /// Returns once the service has stopped. Fine if it already was.
     fn stop(&self, service: &str) -> Result<()>;
+    /// Returns once every change so far is on the disk. Windows takes its time for that, and what
+    /// isn't there yet is gone after a power cut.
+    fn settle(&self) -> Result<()>;
 }
 
 /// Switches the piece's Windows service off. If that fails, everything is put back.
@@ -65,7 +68,23 @@ pub fn undo(windows: &impl Services, journal: &Journal, piece: Piece) -> Result<
         )
         .into());
     }
+    // Only then the saved settings can go. After a power cut they may be all there is.
+    windows.settle()?;
     journal.remove(piece.name)?;
+    Ok(true)
+}
+
+/// Switches the piece's Windows service off again if Windows switched it back on by itself. Returns
+/// false if there was nothing to do. The saved settings stay what they were.
+pub fn keep_off(windows: &impl Services, journal: &Journal, piece: Piece) -> Result<bool> {
+    let now = windows.read(piece.service)?;
+    let is_off = now.start == Start::Disabled && !now.running;
+    // Without saved settings it was put back, or we never switched it off.
+    if is_off || saved(journal, piece)?.is_none() {
+        return Ok(false);
+    }
+    windows.set_start(piece.service, Start::Disabled)?;
+    windows.stop(piece.service)?;
     Ok(true)
 }
 
@@ -119,20 +138,24 @@ mod tests {
     /// Stands in for Windows' service manager, and keeps its state when "the PC loses power".
     struct Pretend {
         settings: Cell<Settings>,
+        on_disk: Cell<Settings>,
         steps_until_crash: Cell<Option<u32>>,
         stop_fails: Cell<bool>,
         start_fails: Cell<bool>,
         ignores_start_mode: Cell<bool>,
+        disk_fails: Cell<bool>,
     }
 
     impl Pretend {
         fn new(settings: Settings) -> Self {
             Self {
                 settings: Cell::new(settings),
+                on_disk: Cell::new(settings),
                 steps_until_crash: Cell::new(None),
                 stop_fails: Cell::new(false),
                 start_fails: Cell::new(false),
                 ignores_start_mode: Cell::new(false),
+                disk_fails: Cell::new(false),
             }
         }
 
@@ -143,6 +166,11 @@ mod tests {
                 Some(n) => self.steps_until_crash.set(Some(n - 1)),
                 None => {}
             }
+        }
+
+        /// The PC restarts with what was on the disk.
+        fn lose_power(&self) {
+            self.settings.set(found(self.on_disk.get().start, false));
         }
 
         /// Runs `work`, stopping it dead before its step number `crash`. True if it got to the end.
@@ -192,6 +220,15 @@ mod tests {
             self.settings.set(found(self.settings.get().start, false));
             Ok(())
         }
+
+        fn settle(&self) -> Result<()> {
+            self.step("W32Time");
+            if self.disk_fails.get() {
+                return Err("the disk is full".into());
+            }
+            self.on_disk.set(self.settings.get());
+            Ok(())
+        }
     }
 
     #[test]
@@ -237,6 +274,52 @@ mod tests {
     }
 
     #[test]
+    fn a_service_that_windows_switched_back_on_goes_off_again() {
+        let back_on = [
+            found(Start::AutomaticDelayed, false),
+            found(Start::Automatic, true),
+            found(Start::Disabled, true),
+        ];
+        for now in back_on {
+            let folder = Folder::new("swap-back-on");
+            let before = found(Start::Manual, false);
+            let (windows, journal) = (Pretend::new(before), Journal::new(&folder.0));
+            off(&windows, &journal, CLOCK).unwrap();
+            windows.settings.set(now);
+            assert!(keep_off(&windows, &journal, CLOCK).unwrap(), "{now:?}");
+            assert_eq!(windows.settings.get(), OFF, "{now:?}");
+            assert!(!keep_off(&windows, &journal, CLOCK).unwrap());
+            undo(&windows, &journal, CLOCK).unwrap();
+            assert_eq!(windows.settings.get(), before, "{now:?}");
+        }
+    }
+
+    /// After an undo, or when it was never ours to switch off.
+    #[test]
+    fn a_service_without_saved_settings_is_never_switched_off() {
+        for before in FOUND {
+            let folder = Folder::new("swap-not-ours");
+            let windows = Pretend::new(before);
+            assert!(!keep_off(&windows, &Journal::new(&folder.0), CLOCK).unwrap());
+            assert_eq!(windows.settings.get(), before);
+        }
+    }
+
+    /// Ours is still running then, so this must not bring Windows' own back as `off` does.
+    #[test]
+    fn a_service_that_will_not_stop_still_cannot_start_again() {
+        let folder = Folder::new("swap-stays-on");
+        let before = found(Start::Manual, false);
+        let (windows, journal) = (Pretend::new(before), Journal::new(&folder.0));
+        off(&windows, &journal, CLOCK).unwrap();
+        windows.settings.set(found(Start::Automatic, true));
+        windows.stop_fails.set(true);
+        assert!(keep_off(&windows, &journal, CLOCK).is_err());
+        assert_eq!(windows.settings.get().start, Start::Disabled);
+        assert!(journal.read("time").unwrap().is_some());
+    }
+
+    #[test]
     fn a_service_that_refuses_to_stop_is_left_as_it_was() {
         let folder = Folder::new("swap-refuses");
         let before = found(Start::Automatic, true);
@@ -271,6 +354,18 @@ mod tests {
         off(&windows, &journal, CLOCK).unwrap();
         windows.ignores_start_mode.set(true);
         assert!(undo(&windows, &journal, CLOCK).is_err());
+        assert!(journal.read("time").unwrap().is_some());
+    }
+
+    #[test]
+    fn undo_keeps_the_saved_settings_until_windows_has_written_its_own() {
+        let folder = Folder::new("swap-disk");
+        let before = found(Start::Manual, true);
+        let (windows, journal) = (Pretend::new(before), Journal::new(&folder.0));
+        off(&windows, &journal, CLOCK).unwrap();
+        windows.disk_fails.set(true);
+        assert!(undo(&windows, &journal, CLOCK).is_err());
+        assert_eq!(windows.settings.get(), before);
         assert!(journal.read("time").unwrap().is_some());
     }
 
@@ -343,6 +438,31 @@ mod tests {
                 }
             }
             assert!(crashes >= 4, "only {crashes} crashes were tried");
+        }
+    }
+
+    /// The other tests keep every change after a crash. Here the changes that Windows didn't write to
+    /// the disk yet are lost, but ours to the saved settings are not.
+    #[test]
+    fn undo_works_after_a_power_cut_that_loses_changes() {
+        for before in FOUND {
+            for cut in 0.. {
+                let folder = Folder::new("swap-lost");
+                let (windows, journal) = (Pretend::new(before), Journal::new(&folder.0));
+                off(&windows, &journal, CLOCK).unwrap();
+                // Off was long ago.
+                windows.settle().unwrap();
+                let finished = windows.crash_at(cut, || {
+                    undo(&windows, &journal, CLOCK).unwrap();
+                });
+                windows.lose_power();
+                undo(&windows, &journal, CLOCK).unwrap();
+                let now = windows.settings.get();
+                assert_eq!(now.start, before.start, "{before:?}, cut at {cut}");
+                if finished {
+                    break;
+                }
+            }
         }
     }
 

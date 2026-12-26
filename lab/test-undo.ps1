@@ -16,30 +16,6 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 . $PSScriptRoot\machine.ps1
 
-# Runs inside. Everything Windows stores about the service, plus whether it is running.
-$tools = {
-    $exe = 'C:\Users\Public\rewindows.exe'
-    $saved = "$env:ProgramFiles\rewindows\journal\time.txt"
-    function Get-Everything {
-        $file = "$env:TEMP\w32time.reg"
-        reg.exe export HKLM\SYSTEM\CurrentControlSet\Services\W32Time $file /y | Out-Null
-        $keep = $true
-        $lines = foreach ($line in Get-Content $file) {
-            # Windows rewrites these by itself: the first two are the service's own notes about the
-            # time, and the last gets a new id at every start of a virtual machine.
-            $own = 'Config|SecureTimeLimits|TimeProviders\\VMICTimeProvider\\Parameters\\IPC'
-            if ($line -like '`[*') { $keep = $line -notmatch "\\W32Time\\($own)" }
-            if ($keep) { $line }
-        }
-        (@($lines) + "state: $((Get-Service W32Time).Status)") -join "`n"
-    }
-    function Get-Difference($before, $after) {
-        (Compare-Object ($before -split "`n") ($after -split "`n") | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }) -join ' ; '
-    }
-    function Invoke-Program { $said = & $exe @args 2>&1 | ForEach-Object { "$_" }; "$said (exit $LASTEXITCODE)" }
-}
-function Invoke-WithTools([scriptblock]$command) { Invoke-Inside ([scriptblock]::Create("$tools`n$command")) }
-
 $firstStart = Start-Clean
 Copy-Inside $Program
 
@@ -56,6 +32,27 @@ Test-That 'status still knows what undo brings back' ($status -like '*Undo bring
 $undo = Invoke-WithTools { Invoke-Program undo time; Get-Everything }
 Test-That 'undo works after the power cut' ($undo[0] -like '*(exit 0)') $undo[0]
 Test-That 'everything is exactly as before' ($undo[1] -eq $before) (Invoke-Command -ScriptBlock ([scriptblock]::Create("$tools`nGet-Difference `$args[0] `$args[1]")) -ArgumentList $before, $undo[1])
+
+'power cut right after undo'
+# Two power cuts in a row bring up Windows' recovery screen, which waits for a click
+[void](Start-Clean)
+Copy-Inside $Program
+$cut = Invoke-WithTools {
+    # Windows takes its time to write settings to the disk. This makes sure of "off", but not of "undo".
+    $off = Invoke-Program off time
+    Add-Type -Namespace Lab -Name Disk -MemberDefinition '[DllImport("advapi32.dll")] public static extern int RegFlushKey(Microsoft.Win32.SafeHandles.SafeRegistryHandle key);'
+    $written = [Lab.Disk]::RegFlushKey([Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM').Handle)
+    $undo = Invoke-Program undo time
+    # Long enough for the saved settings to be gone for good
+    Start-Sleep -Seconds 8
+    [pscustomobject]@{ Said = "$off | $undo"; Written = $written -eq 0; Started = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime }
+}
+Stop-VM $Name -TurnOff -Force
+Start-VM $Name
+[void](Wait-Inside $cut.Started.AddSeconds(5))
+Copy-Inside $Program
+$after = Invoke-WithTools { [pscustomobject]@{ Start = "$((Get-Service W32Time).StartType)"; Saved = Test-Path $saved } }
+Test-That 'undo is still done' ($cut.Written -and $after.Start -eq 'Manual') "$($after.Start), saved settings there: $($after.Saved), off on disk: $($cut.Written), $($cut.Said)"
 
 'every kind of setting'
 $rows = Invoke-WithTools {

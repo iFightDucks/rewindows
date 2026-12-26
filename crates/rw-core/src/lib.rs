@@ -2,7 +2,9 @@
 
 use std::fmt;
 
+pub mod install;
 pub mod journal;
+pub mod log;
 pub mod swap;
 pub mod windows;
 

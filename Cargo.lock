@@ -13,6 +13,9 @@ name = "rewindows"
 version = "0.0.1"
 dependencies = [
  "rw-core",
+ "rw-search",
+ "rw-time",
+ "windows-service",
 ]
 
 [[package]]
@@ -28,6 +31,24 @@ name = "rw-hello"
 version = "0.0.1"
 dependencies = [
  "windows-service",
+]
+
+[[package]]
+name = "rw-search"
+version = "0.0.1"
+dependencies = [
+ "rw-core",
+ "windows-service",
+ "windows-sys",
+]
+
+[[package]]
+name = "rw-time"
+version = "0.0.1"
+dependencies = [
+ "rw-core",
+ "windows-service",
+ "windows-sys",
 ]
 
 [[package]]
