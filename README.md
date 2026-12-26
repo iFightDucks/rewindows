@@ -2,7 +2,7 @@
 
 Rewriting the replaceable parts of Windows 11 in Rust, one piece at a time.
 
-**Status: phase 0.** The test machine and a small test service exist. Nothing here replaces a part of Windows yet.
+**Status: phase 1, just started.** `rewindows` can switch off Windows Time and put it back as it was. The Rust clock that takes over is next, so nothing here replaces a part of Windows yet.
 
 Each piece replaces one part of Windows, can be installed on its own, and can be undone with one command. Windows' own version is switched off, never deleted, and comes back by itself if ours keeps crashing.
 
@@ -37,11 +37,22 @@ Stop-VM rewindows-test
 Checkpoint-VM rewindows-test -SnapshotName clean
 ```
 
-After that, this tests the service inside it, never on your own Windows:
+After that, these run the tests inside it, never on your own Windows:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File lab\test-hello.ps1
+powershell -ExecutionPolicy Bypass -File lab\test-undo.ps1
 ```
+
+## The command
+
+```
+rewindows status         show every piece and what was changed
+rewindows off <piece>    switch Windows' own version off
+rewindows undo <piece>   put Windows' own version back as it was
+```
+
+The only piece so far is `time` (Windows Time). There is no replacement for it yet, so switching it off just means nothing corrects the clock. Use it in the test machine.
 
 ## Licence
 

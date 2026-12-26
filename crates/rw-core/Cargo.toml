@@ -1,0 +1,13 @@
+[package]
+name = "rw-core"
+description = "Switches a Windows service off and puts it back exactly as it was"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+windows-service = "0.8"
+# The same version windows-service uses, for the two calls it lacks.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Services"] }

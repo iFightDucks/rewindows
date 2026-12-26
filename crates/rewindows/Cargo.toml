@@ -1,0 +1,11 @@
+[package]
+name = "rewindows"
+description = "Switches parts of Windows off, shows what was changed, and undoes it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+rw-core = { path = "../rw-core" }

@@ -13,29 +13,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$user, $password = Get-Content "$Folder\login.txt"
-$login = New-Object Management.Automation.PSCredential $user, (ConvertTo-SecureString $password -AsPlainText -Force)
-$script:failed = 0
-
-function Test-That($what, $ok, $found) {
-    if ($ok) { "  ok      $what" } else { $script:failed++; "  FAILED  $what (found: $found)" }
-}
-
-# Runs a command inside the test machine
-function Invoke-Inside([scriptblock]$command) { Invoke-Command -VMName $Name -Credential $login -ScriptBlock $command }
-
-# Waits until Windows inside answers, and has started later than the given time
-function Wait-Inside([datetime]$after = [datetime]::MinValue) {
-    $end = (Get-Date).AddMinutes(4)
-    while ((Get-Date) -lt $end) {
-        try {
-            $started = Invoke-Inside { (Get-CimInstance Win32_OperatingSystem).LastBootUpTime }
-            if ($started -gt $after) { return $started }
-        } catch { }
-        Start-Sleep -Seconds 2
-    }
-    throw 'the test machine did not answer within 4 minutes'
-}
+. $PSScriptRoot\machine.ps1
 
 $look = {
     $s = Get-CimInstance Win32_Service -Filter "Name='rewindows-hello'"
@@ -51,12 +29,8 @@ $look = {
     }
 }
 
-Restore-VMCheckpoint -VMName $Name -Name $CleanState -Confirm:$false
-if ((Get-VM $Name).State -ne 'Running') { Start-VM $Name }
-$firstStart = Wait-Inside
-$session = New-PSSession -VMName $Name -Credential $login
-Copy-Item -ToSession $session -Path $Program -Destination 'C:\Users\Public\rw-hello.exe'
-Remove-PSSession $session
+$firstStart = Start-Clean
+Copy-Inside $Program
 
 'install'
 $said = Invoke-Inside { & C:\Users\Public\rw-hello.exe install 2>&1 | ForEach-Object { "$_" }; "exit $LASTEXITCODE" }
@@ -87,5 +61,4 @@ $now = Invoke-Inside $look
 Test-That 'the service is gone' (-not $now.Exists) $now.State
 Test-That 'no files are left' ($now.Files -eq '') $now.Files
 
-if ($script:failed) { "RESULT: $script:failed check(s) failed"; exit 1 }
-'RESULT: all checks passed'
+Write-Result

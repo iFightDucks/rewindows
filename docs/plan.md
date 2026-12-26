@@ -93,7 +93,7 @@ The phases below follow way 1. Way 2 can run beside it as a side project, becaus
 
 ```
 crates/
-  rw-core/     saves and restores settings, logging, service start and stop
+  rw-core/     saves and restores settings, starts and stops services
   rw-time/     the time service
   rewindows/   the command: status, install, undo, off
 ```
@@ -101,8 +101,8 @@ crates/
 | Decision | Choice |
 |---|---|
 | Service library | `windows-service` 0.8 |
-| Windows calls | `windows-sys` 0.101 |
-| Saved settings | `%ProgramData%\rewindows\journal\<piece>.json`, written before anything changes |
+| Windows calls | `windows-sys` 0.61, the version `windows-service` uses |
+| Saved settings | `%ProgramFiles%\rewindows\journal\<piece>.txt`, written before anything changes. Only administrators can write there, so nobody else can plant settings for undo to follow |
 | Crash fallback | Windows' own service recovery: restart twice, then run `rewindows undo time` |
 | Time servers | Four, from two providers. Three must agree |
 | Small error (under 0.5 s) | Speed the clock up or slow it down, so time never jumps |
